@@ -26,6 +26,8 @@ let cachedApp: App | null = null;
 let cachedCredentialError: string | null = null;
 
 function loadCredential() {
+  cachedCredentialError = null;
+
   if (FIREBASE_SERVICE_ACCOUNT_JSON) {
     try {
       const parsed = JSON.parse(FIREBASE_SERVICE_ACCOUNT_JSON) as ServiceAccountLike;
@@ -44,22 +46,40 @@ function loadCredential() {
   }
 
   if (FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY) {
-    return cert({
-      projectId: FIREBASE_PROJECT_ID,
-      clientEmail: FIREBASE_CLIENT_EMAIL,
-      privateKey: FIREBASE_PRIVATE_KEY,
-    });
+    try {
+      return cert({
+        projectId: FIREBASE_PROJECT_ID,
+        clientEmail: FIREBASE_CLIENT_EMAIL,
+        privateKey: FIREBASE_PRIVATE_KEY,
+      });
+    } catch (error) {
+      // A malformed key must degrade to the setup notice, not crash every page.
+      cachedCredentialError = `FIREBASE_PRIVATE_KEY could not be parsed: ${(error as Error).message} Paste the service account key with \\n escapes and no surrounding quotes, or set FIREBASE_SERVICE_ACCOUNT_JSON.`;
+      return null;
+    }
   }
 
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
-    return applicationDefault();
+    try {
+      return applicationDefault();
+    } catch (error) {
+      cachedCredentialError = `GOOGLE_APPLICATION_CREDENTIALS could not be loaded: ${(error as Error).message}`;
+      return null;
+    }
   }
 
   return null;
 }
 
 export function isAdminConfigured(): boolean {
-  return Boolean(FIREBASE_PROJECT_ID) && Boolean(loadCredential());
+  if (!FIREBASE_PROJECT_ID) return false;
+  try {
+    return Boolean(loadCredential());
+  } catch (error) {
+    // Credential parsing must never take down a page; surface it as a setup problem.
+    cachedCredentialError = `Firebase Admin credentials could not be loaded: ${(error as Error).message}`;
+    return false;
+  }
 }
 
 export function firebaseConfigurationProblem(): string | null {
