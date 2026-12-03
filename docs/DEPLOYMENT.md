@@ -9,18 +9,21 @@ server routes, session cookies and Firestore writes are required.
 - Node.js 20 or newer
 - A Firebase project with Firestore and Authentication
 - A GitHub account that can create a GitHub App
-- The three maintainer GitHub accounts (or their numeric IDs)
+- The GitHub accounts (or numeric IDs) of the people who will review submissions
 
 ## 1. Firebase
 
 1. Add a Web app to the project and copy the config into `NEXT_PUBLIC_FIREBASE_*`.
-2. Enable **Authentication → Sign-in method → GitHub**. Firebase asks for a GitHub OAuth client ID and
-   secret:
-   - GitHub → Settings → Developer settings → OAuth Apps → New OAuth App.
-   - Authorization callback URL: `https://<project-id>.firebaseapp.com/__/auth/handler`.
-   - Paste the client ID and secret into Firebase.
-3. Under **Authentication → Settings → Authorized domains**, add `localhost`, your Vercel preview
-   domain pattern you actually use, and the production domain.
+2. Enable **Authentication → Sign-in method → GitHub**. Firebase only needs the provider enabled; the
+   registry performs the GitHub OAuth exchange itself, so the client ID and client secret live in the
+   server environment (see section 2 and section 4):
+   - Use the GitHub App's **Client ID** and **Client secret** (App settings → *Client secrets*).
+   - Register `{origin}/api/auth/github/callback` under the App's *User authorization callback URL*.
+     Add one URL per origin you actually use (local, production, and a stable preview domain if you
+     need sign-in on previews). GitHub does not accept wildcards.
+   - Firebase's `https://<project-id>.firebaseapp.com/__/auth/handler` is not used.
+3. Under **Authentication → Settings → Authorized domains**, add `localhost` and the production
+   domain (and any stable preview domain).
 4. Create a service account: **Project settings → Service accounts → Generate new private key**.
    Put the values in `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`.
 5. Deploy rules and indexes:
@@ -40,7 +43,7 @@ GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App*
 | Setting | Value |
 | --- | --- |
 | Homepage URL | Your registry origin |
-| Identifying and authorizing users | Not needed; sign-in uses Firebase's OAuth app |
+| Identifying and authorizing users | Client ID + client secret; callback `{APP_ORIGIN}/api/auth/github/callback` |
 | Webhook | Inactive |
 | Repository permissions | Metadata: read · Contents: read |
 | Account permissions | None |
@@ -61,11 +64,11 @@ installation is part of the ownership check.
 ## 3. Maintainers
 
 ```bash
-npm run maintainers
+npm run maintainers -- <github-login> [<github-login> ...]
 ```
 
-This resolves the immutable account IDs for `amaanq`, `mantikafasi` and `Ahaduzzamankhan` and prints
-a `MAINTAINER_GITHUB_IDS=…` line. Store it in the environment. If the variable is empty, every admin
+This resolves the immutable account IDs for the logins you pass it and prints a
+`MAINTAINER_GITHUB_IDS=…` line. Store it in the environment. If the variable is empty, every admin
 route returns the "maintainers only" page and every admin API returns `403`.
 
 > The App API requires outbound access to `api.github.com`, `raw.githubusercontent.com` and
@@ -92,6 +95,10 @@ GITHUB_APP_ID
 GITHUB_APP_SLUG
 GITHUB_APP_PRIVATE_KEY
 
+GITHUB_CLIENT_ID
+GITHUB_CLIENT_SECRET
+AUTH_STATE_SECRET=<openssl rand -hex 32>
+
 MAINTAINER_GITHUB_IDS
 APP_ORIGIN=https://registry.example.com
 API_ALLOWED_ORIGINS=
@@ -100,8 +107,9 @@ IP_HASH_SALT=<openssl rand -hex 32>
 
 Notes:
 
-- `APP_ORIGIN` must have no trailing slash. It is used for absolute install URLs and for the
-  same-origin check on cookie-authenticated writes.
+- `APP_ORIGIN` must have no trailing slash. Leave it empty to derive the origin from each request
+  (correct for Vercel production and previews). When set, it is used for absolute install URLs and as
+  an additional allowed origin for cookie-authenticated writes.
 - Multi-line private keys: keep them as a single quoted value with `\n` escapes. The code converts
   them back to newlines.
 - `API_ALLOWED_ORIGINS` is only needed when a browser on another origin calls the API. Server-side
@@ -112,11 +120,18 @@ Notes:
 1. Push the repository to GitHub.
 2. Vercel → **Add New Project** → import the repository. Framework: Next.js. Build command
    `npm run build`. No custom output directory.
-3. Add the environment variables for Production and Preview. Use a preview-specific `APP_ORIGIN` if
-   you test sign-in on preview domains, and add those domains to Firebase authorized domains.
-4. Deploy. The app uses Node.js serverless functions; do not switch route handlers to the Edge
+3. Add the environment variables for Production (and Preview if you test there). Set
+   `GITHUB_CLIENT_SECRET` to the value generated in the GitHub App settings.
+4. Leave `APP_ORIGIN` empty. The sign-in routes derive the origin from Vercel's
+   `x-forwarded-host`/`x-forwarded-proto` headers, so production and preview hosts each build the
+   correct `redirect_uri`.
+5. Register the exact callback URL for every origin you use under the GitHub App's *User
+   authorization callback URL*. GitHub does not accept wildcards, so a preview deployment with a
+   random URL cannot complete sign-in unless you assign a stable preview domain.
+6. Deploy. The app uses Node.js serverless functions; do not switch route handlers to the Edge
    runtime — the Firebase Admin SDK and `node:crypto` signing need Node.
-5. Set `APP_ORIGIN` to the production domain after the first deployment and redeploy.
+7. Add the production domain (and any stable preview domain) to Firebase Authentication →
+   Settings → Authorized domains.
 
 ### Firebase App Hosting / other Node hosts
 
@@ -154,6 +169,10 @@ Run these with real credentials; they cannot be verified without them.
 | Symptom | Cause / fix |
 | --- | --- |
 | "Server configuration required" | Admin credentials missing or malformed. Check `firebaseConfigurationProblem()` output on the page and the private-key newlines. |
+| `/signin?error=oauth_unconfigured` | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` or `AUTH_STATE_SECRET` is missing. Generate the client secret in GitHub App settings → *Client secrets*, set all three, and redeploy. The server log names the missing variables. |
+| `/signin?error=unconfigured` after returning from GitHub | The callback has no `GITHUB_CLIENT_SECRET`. Same fix as above. |
+| `/signin?error=state` | The state cookie expired, was cleared, or the callback host differs from the host that started sign-in. Make sure the same origin is used for both legs and that the callback URL is registered. |
+| `/signin?error=failed` | The code exchange or session creation failed. Check the server log; a mismatched `redirect_uri` or a revoked client secret is the usual cause. |
 | Sign-in popup closes, then "The server could not start a session" | `FIREBASE_*` service account values are wrong, or `createSessionCookie` was refused. The server logs the request id. |
 | `auth/unauthorized-domain` | Add the domain in Firebase Authentication → Settings → Authorized domains. |
 | `auth/operation-not-allowed` | GitHub provider is not enabled in Firebase Authentication. |

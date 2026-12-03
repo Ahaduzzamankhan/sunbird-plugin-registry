@@ -2,17 +2,26 @@
 /**
  * Resolves the maintainers' immutable GitHub account IDs.
  *
- * Usage: npm run maintainers
- * Optional: GITHUB_TOKEN=... npm run maintainers   (higher rate limit)
+ * Usage: npm run maintainers -- <login> [<login> ...]
+ * Optional: GITHUB_TOKEN=... npm run maintainers -- <login> ...   (higher rate limit)
  *
  * Copy the printed MAINTAINER_GITHUB_IDS line into the environment. The
  * registry authorizes by account ID, not by username, so renames do not change
  * who can review.
  */
 
-const LOGINS = ["amaanq", "mantikafasi", "Ahaduzzamankhan"];
+const LOGINS = process.argv
+  .slice(2)
+  .map((login) => login.trim())
+  .filter(Boolean);
 
 async function main() {
+  if (LOGINS.length === 0) {
+    console.error("Usage: npm run maintainers -- <github-login> [<github-login> ...]");
+    process.exitCode = 1;
+    return;
+  }
+
   const headers = {
     Accept: "application/vnd.github+json",
     "User-Agent": "sunbird-plugin-registry-setup",

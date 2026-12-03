@@ -45,6 +45,15 @@ export function isMaintainerGithubId(githubId: string | null | undefined): boole
 
 export const GITHUB_APP_ID = process.env.GITHUB_APP_ID ?? "";
 export const GITHUB_APP_SLUG = process.env.GITHUB_APP_SLUG ?? "";
+
+/**
+ * OAuth client for the same GitHub App, used by the first-party sign-in handler.
+ * The client ID is public; the secret never leaves the server.
+ */
+export const GITHUB_CLIENT_ID = process.env.GITHUB_CLIENT_ID ?? "";
+export const GITHUB_CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET ?? "";
+/** Signs the short-lived OAuth state cookie. At least 32 random characters. */
+export const AUTH_STATE_SECRET = process.env.AUTH_STATE_SECRET ?? "";
 export const GITHUB_APP_PRIVATE_KEY = (process.env.GITHUB_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
 /** Optional token used only when the app is not installed on a public repository. */
 export const GITHUB_FALLBACK_TOKEN = process.env.GITHUB_TOKEN ?? "";

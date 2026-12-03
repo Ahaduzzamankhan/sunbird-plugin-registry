@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { getAuth, GithubAuthProvider, type Auth } from "firebase/auth";
+import { getAuth, type Auth } from "firebase/auth";
 
 /**
  * Firebase web SDK. Only public values (the web config is not a secret); the
@@ -35,11 +35,3 @@ export function getAuthClient(): Auth {
   return cachedAuth;
 }
 
-export function createGithubProvider(): GithubAuthProvider {
-  const provider = new GithubAuthProvider();
-  // No extra OAuth scopes: the numeric account ID comes from Firebase's signed
-  // claims, and GitHub's /user endpoint works with the default identity scope.
-  // Asking for more would only broaden what a leaked token could read.
-  provider.setCustomParameters({ allow_signup: "true" });
-  return provider;
-}

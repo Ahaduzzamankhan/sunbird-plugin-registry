@@ -3,6 +3,7 @@ import { GithubMark } from "./icons/github-mark";
 import { SignInPanel } from "./sign-in-panel";
 import { firebaseClientConfigured } from "@/lib/firebase/client";
 import { isAdminConfigured } from "@/lib/firebase/admin";
+import { missingOAuthConfig } from "@/lib/auth/github-oauth";
 
 /**
  * Inline sign-in prompt for protected pages. Rendering it keeps the response a
@@ -12,12 +13,15 @@ export function SignInGate({
   next,
   title,
   description,
+  error,
 }: {
   next: string;
   title: string;
   description: string;
+  error?: string;
 }) {
   const serverReady = isAdminConfigured();
+  const oauthMissing = missingOAuthConfig();
 
   return (
     <div className="mx-auto max-w-md space-y-6 py-4">
@@ -47,7 +51,22 @@ export function SignInGate({
         </Alert>
       ) : null}
 
-      {serverReady && firebaseClientConfigured ? <SignInPanel next={next} /> : null}
+      {oauthMissing.length > 0 ? (
+        <Alert tone="warning" title="GitHub sign-in configuration required">
+          Set {oauthMissing.map((name) => (
+            <code key={name} className="text-xs">
+              {name}
+            </code>
+          ))}{" "}
+          on the server, then redeploy. <code className="text-xs">AUTH_STATE_SECRET</code> must be at
+          least 32 characters. Generate the client secret in the GitHub App settings under{" "}
+          <em>Client secrets</em>; it is the only value that cannot be derived from the others.
+        </Alert>
+      ) : null}
+
+      {serverReady && firebaseClientConfigured && oauthMissing.length === 0 ? (
+        <SignInPanel next={next} error={error} />
+      ) : null}
     </div>
   );
 }

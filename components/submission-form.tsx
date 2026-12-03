@@ -4,10 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Loader2, Send, ShieldCheck } from "lucide-react";
-import { GithubAuthProvider, reauthenticateWithPopup } from "firebase/auth";
-import { GithubMark } from "./icons/github-mark";
 import type { ValidationCheck } from "@/lib/types";
-import { createGithubProvider, getAuthClient } from "@/lib/firebase/client";
 import { Alert } from "./ui/alert";
 import { Button, buttonClasses } from "./ui/button";
 import { Field, Input, Textarea } from "./ui/field";
@@ -38,17 +35,6 @@ const EMPTY: FormValues = {
   additionalInfo: "",
 };
 
-function friendlyAccessError(error: unknown): string {
-  const code = typeof error === "object" && error && "code" in error ? String((error as { code: unknown }).code) : "";
-  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-    return "The GitHub window was closed before verification finished.";
-  }
-  if (code === "auth/popup-blocked") {
-    return "The browser blocked the GitHub window. Allow pop-ups and try again.";
-  }
-  return (error as Error)?.message || "GitHub access could not be verified.";
-}
-
 export function SubmissionForm({
   username,
   appInstallUrl,
@@ -64,10 +50,6 @@ export function SubmissionForm({
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SubmissionResult | null>(null);
 
-  const [githubToken, setGithubToken] = useState("");
-  const [accessState, setAccessState] = useState<"idle" | "working" | "verified">("idle");
-  const [accessError, setAccessError] = useState<string | null>(null);
-
   function update(field: keyof FormValues, value: string) {
     setValues((current) => ({ ...current, [field]: value }));
     if (fieldErrors[field]) {
@@ -76,35 +58,6 @@ export function SubmissionForm({
         delete next[field];
         return next;
       });
-    }
-  }
-
-  async function verifyAccess() {
-    setAccessState("working");
-    setAccessError(null);
-    try {
-      const auth = getAuthClient();
-      if (!auth.currentUser) throw new Error("Sign in again, then verify repository access.");
-      const result = await reauthenticateWithPopup(auth.currentUser, createGithubProvider());
-      const credential = GithubAuthProvider.credentialFromResult(result);
-      if (!credential?.accessToken) throw new Error("GitHub did not return an access token.");
-
-      setGithubToken(credential.accessToken);
-
-      // Keep the session identity in sync with the GitHub account that verified.
-      await fetch("/api/auth/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          idToken: await result.user.getIdToken(),
-          githubAccessToken: credential.accessToken,
-        }),
-      });
-
-      setAccessState("verified");
-    } catch (error) {
-      setAccessState("idle");
-      setAccessError(friendlyAccessError(error));
     }
   }
 
@@ -128,7 +81,6 @@ export function SubmissionForm({
           version: values.version || undefined,
           screenshotUrl: values.screenshotUrl || undefined,
           additionalInfo: values.additionalInfo || undefined,
-          githubAccessToken: githubToken || undefined,
         }),
       });
 
@@ -159,8 +111,6 @@ export function SubmissionForm({
         checks: payload.data.validation?.checks ?? [],
       });
       setValues(EMPTY);
-      setGithubToken("");
-      setAccessState("idle");
       router.refresh();
     } catch {
       setGeneralError("The request failed. Check your connection and try again.");
@@ -349,38 +299,24 @@ export function SubmissionForm({
         </Field>
 
         <div className="rounded-sm border border-outline-variant bg-surface-2/60 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="flex items-center gap-1.5 text-sm font-medium">
-                <ShieldCheck aria-hidden="true" className="size-4 text-primary" />
-                Repository access
-              </p>
-              <p className="text-xs text-on-surface-variant">
-                Verify with GitHub if the repository belongs to an organization.
-              </p>
-            </div>
-            {accessState === "verified" ? (
-              <span className="text-xs font-medium text-success">Verified</span>
-            ) : (
-              <Button variant="outlined" size="sm" onClick={verifyAccess} disabled={accessState === "working"}>
-                {accessState === "working" ? (
-                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                ) : (
-                  <GithubMark className="size-3.5" />
-                )}
-                Verify access
-              </Button>
-            )}
-          </div>
-          {accessError ? <p className="mt-2 text-xs text-error">{accessError}</p> : null}
-          {appInstallUrl && accessState !== "verified" ? (
-            <p className="mt-2 text-xs text-on-surface-variant">
-              You can also{" "}
-              <a href={appInstallUrl} target="_blank" rel="noreferrer noopener" className="text-primary underline">
-                install the Sunbird GitHub App
-              </a>{" "}
-              on the repository.
-            </p>
+          <p className="flex items-center gap-1.5 text-sm font-medium">
+            <ShieldCheck aria-hidden="true" className="size-4 text-on-surface-variant" />
+            Repository access
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
+            Public repositories owned by @{username} are verified from your GitHub identity. A
+            repository in an organization needs the Sunbird GitHub App installed, so the registry
+            can read the artifact at the reviewed commit.
+          </p>
+          {appInstallUrl ? (
+            <a
+              href={appInstallUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="mt-2 inline-block text-xs underline underline-offset-4 hover:text-on-surface"
+            >
+              Install the Sunbird GitHub App
+            </a>
           ) : null}
         </div>
 

@@ -3,6 +3,7 @@ import { getSessionUser, githubIdFromClaims } from "@/lib/auth/session";
 import { APP_ORIGIN, isMaintainerGithubId } from "@/lib/config";
 import { forbidden, unauthorized } from "@/lib/errors";
 import { getAdminAuth, getDb } from "@/lib/firebase/admin";
+import { requestOrigin } from "@/lib/api/http";
 import type { SessionUser } from "@/lib/types";
 
 async function profileFor(uid: string): Promise<{
@@ -80,10 +81,15 @@ export function isSameOrigin(request: NextRequest): boolean {
 
   try {
     const originUrl = new URL(origin);
-    const expected = APP_ORIGIN
-      ? new URL(APP_ORIGIN)
-      : new URL(`${request.nextUrl.protocol}//${request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host}`);
-    return originUrl.host === expected.host;
+    const allowed = new Set([new URL(requestOrigin(request)).host]);
+    if (APP_ORIGIN) {
+      try {
+        allowed.add(new URL(APP_ORIGIN).host);
+      } catch {
+        // A malformed APP_ORIGIN must not weaken the check.
+      }
+    }
+    return allowed.has(originUrl.host);
   } catch {
     return false;
   }

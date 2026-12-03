@@ -11,11 +11,12 @@ export const metadata: Metadata = {
 };
 
 interface PageProps {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; error?: string }>;
 }
 
 export default async function SignInPage({ searchParams }: PageProps) {
   const params = await searchParams;
+  const error = (params.error ?? "").slice(0, 40);
   const requested = params.next ?? "";
   const next = requested.startsWith("/") && !requested.startsWith("//") ? requested : "/dashboard";
 
@@ -25,6 +26,7 @@ export default async function SignInPage({ searchParams }: PageProps) {
   return (
     <SignInGate
       next={next}
+      error={error || undefined}
       title="Sign in"
       description="GitHub is used to identify you and to verify repositories you submit."
     />

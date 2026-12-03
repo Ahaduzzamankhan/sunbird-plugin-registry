@@ -1,26 +1,26 @@
 # Sunbird Plugin Registry
 
-The official registry for [Sunbird](https://github.com/sunbird-tools/sunbird) plugins. Developers
-submit a GitHub repository containing a prebuilt plugin bundle; the registry inspects it at a pinned
-commit; an authorized Sunbird maintainer approves it; the plugin then appears in the public catalog
-and the versioned API.
+The registry for [Sunbird](https://github.com/sunbird-tools/sunbird) plugins. Developers submit a
+GitHub repository containing a prebuilt plugin bundle; the registry inspects it at a pinned commit;
+an authorized maintainer approves it; the plugin then appears in the public catalog and the
+versioned API.
 
 Stack: Next.js (App Router) · TypeScript · Tailwind CSS · Firebase Authentication · Cloud Firestore ·
 Firebase Admin SDK · GitHub App + REST API. Deployable to Vercel or any Node host that runs Next.js.
 
 ## How it works
 
-1. **Sign in.** GitHub sign-in runs through Firebase Authentication. The server verifies the signed
-   ID token, reads the immutable GitHub account ID from its identity claims, confirms the username
-   against the GitHub API, and issues an HttpOnly session cookie.
+1. **Sign in.** GitHub OAuth runs server-side. The browser is sent to GitHub, the callback exchanges
+   the one-time code for a user token, confirms the account against the GitHub API, and issues an
+   HttpOnly session cookie. The client secret never reaches the browser.
 2. **Submit.** A developer submits a name, description and repository URL. The server parses the URL
    against a strict GitHub allowlist, resolves the repository's default branch, pins the current
    commit, reads `sunbird.plugin.json` (optional) and `package.json`, locates the compiled JavaScript
    under `dist/`, checks that the file is plain JavaScript within the size limit, and computes a
    SHA-256 checksum. Nothing is built and no repository code is executed.
-3. **Review.** The submission is stored with its validation results. Any one of the authorized
-   maintainers can approve, request changes or reject it. The reviewer's GitHub account ID, decision,
-   timestamp and reviewed commit are recorded.
+3. **Review.** The submission is stored with its validation results. Any authorized maintainer can
+   approve, request changes or reject it. The reviewer's GitHub account ID, decision, timestamp and
+   reviewed commit are recorded.
 4. **Publish.** Approval runs in a Firestore transaction that creates the public plugin record and the
    approval record together. A plugin cannot become public any other way.
 5. **Install.** The catalog and API serve only published, non-suspended plugins. The install URL is a
@@ -35,10 +35,8 @@ cp .env.example .env.local     # then fill in the values
 npm run dev                    # http://127.0.0.1:3000
 ```
 
-`.env.local` in this repository already contains the public Firebase web configuration for the
-`sunbird-web` project. The server credentials are blank, so the app renders a configuration notice
-instead of data until you complete the setup below. That is expected: the registry never fabricates
-catalog content.
+Until the server credentials are set, the app renders a configuration notice instead of data. The
+registry never fabricates catalog content.
 
 ## Setup
 
@@ -46,9 +44,9 @@ catalog content.
 
 1. Create (or reuse) a Firebase project and add a Web app. Copy the web config into the
    `NEXT_PUBLIC_FIREBASE_*` variables.
-2. **Authentication → Sign-in method → GitHub.** Register a GitHub OAuth app and paste its client ID
-   and secret into the Firebase provider. Add `localhost` and your production domain under
-   **Authentication → Settings → Authorized domains**.
+2. **Authentication → Sign-in method → GitHub.** The registry performs the OAuth exchange itself, so
+   the GitHub App's client ID and client secret are used by the server (see below). Add `localhost`
+   and your production domain under **Authentication → Settings → Authorized domains**.
 3. **Project settings → Service accounts → Generate new private key.** Set
    `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` (keep the `\n`
    newlines inside the quoted value), or set `FIREBASE_SERVICE_ACCOUNT_JSON` to the whole JSON.
@@ -75,43 +73,74 @@ Create a GitHub App (Settings → Developer settings → GitHub Apps → New Git
 Set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and `GITHUB_APP_SLUG`.
 
 The App is used to read repositories that a developer has installed it on, including private ones.
-Submissions are accepted when the signed-in account owns the repository, when the App is installed on
-it by that same account, or when GitHub reports push access for a GitHub token the developer
-explicitly verified in the form.
+Submissions are accepted when the signed-in account owns the repository, or when the App is installed
+on it by that same account. A repository in an organization needs the App installation.
 
-### 3. Maintainers
+### 3. Sign-in
+
+Sign-in uses the same GitHub App as an OAuth client:
+
+1. In the App settings, copy the **Client ID**.
+2. Open **Client secrets → Generate a new client secret** and copy the value.
+3. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+4. Register the callback URL under **User authorization callback URL**:
+   `{origin}/api/auth/github/callback` (for example
+   `https://registry.example.com/api/auth/github/callback`). Add `http://localhost:3000/api/auth/github/callback`
+   for local development.
+5. Set `AUTH_STATE_SECRET` to at least 32 random characters (`openssl rand -hex 32`).
+
+Without `GITHUB_CLIENT_SECRET`, the sign-in page shows a configuration notice and the callback
+redirects to `/signin?error=unconfigured` instead of contacting GitHub.
+
+### 4. Maintainers
 
 Authorization uses immutable account IDs, not usernames:
 
 ```bash
-npm run maintainers
-# MAINTAINER_GITHUB_IDS=1234567,2345678,3456789
+npm run maintainers -- octocat hubot
+# MAINTAINER_GITHUB_IDS=1234567,2345678
 ```
 
 Put the result in `MAINTAINER_GITHUB_IDS`. When the variable is empty, **nobody** is a maintainer;
 admin routes and endpoints stay closed. Renaming a GitHub account does not change who can review.
 
-### 4. Environment variables
+### 5. Environment variables
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `NEXT_PUBLIC_FIREBASE_*` | Yes | Firebase web SDK config for GitHub sign-in. Public values. |
+| `NEXT_PUBLIC_FIREBASE_*` | Yes | Firebase web config (public). The API key also mints session cookies server-side. |
 | `FIREBASE_PROJECT_ID` | Yes | Admin SDK project. |
 | `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Yes | Admin SDK service account (or use `FIREBASE_SERVICE_ACCOUNT_JSON`). |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | Yes | GitHub App authentication for repository inspection. |
 | `GITHUB_APP_SLUG` | Recommended | Renders the App installation link in the submission form. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Yes | The same App's OAuth client, used by the first-party sign-in handler. |
+| `AUTH_STATE_SECRET` | Yes | 32+ random characters that sign the OAuth state cookie. |
 | `GITHUB_TOKEN` | No | Read-only token for public repositories the App is not installed on. |
 | `MAINTAINER_GITHUB_IDS` | Yes | Comma-separated immutable GitHub IDs allowed to review. |
-| `APP_ORIGIN` | Yes in production | Canonical origin for absolute install URLs and CSRF origin checks. |
+| `APP_ORIGIN` | No | Canonical origin for absolute install URLs. Empty derives it from the request. |
 | `API_ALLOWED_ORIGINS` | No | Comma-separated cross-origin browser origins allowed to call `/api/v1`. |
 | `IP_HASH_SALT` | Yes in production | Salt for hashing IP addresses used in download deduplication. |
 
 Every variable is documented in `.env.example`.
 
-### 5. Deploy
+## Deploy to Vercel
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for Vercel, Firebase App Hosting and self-hosting
-steps, plus a verification checklist.
+1. Push the repository to GitHub.
+2. In Vercel, choose **Add New Project** and import the repository. Framework preset: **Next.js**.
+   Build command `npm run build`, install command `npm install`, no custom output directory.
+3. Add every variable from `.env.example` under **Settings → Environment Variables** for
+   **Production** (and **Preview** if you test there). Use a single-line quoted value for the private
+   keys with `\n` escapes.
+4. Leave `APP_ORIGIN` empty so the app derives the public origin from Vercel's forwarded host headers.
+   Set it only if you need a fixed canonical domain.
+5. In the GitHub App settings, add `https://<your-production-domain>/api/auth/github/callback` as the
+   user authorization callback URL. GitHub does not accept wildcards, so preview deployments with
+   random URLs cannot complete sign-in unless you assign a stable preview domain and register it too.
+6. Deploy. Route handlers run on the Node.js runtime; do not switch them to Edge, because the
+   Firebase Admin SDK and `node:crypto` signing need Node.
+
+The full checklist, including Firebase App Hosting and self-hosting, is in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Repository contract
 
@@ -163,8 +192,8 @@ rejected.
   expose only published plugin documents.
 - Maintainer status is derived from `MAINTAINER_GITHUB_IDS` on every request. A username, role or ID
   sent by a client is never trusted.
-- GitHub identity comes from Google-signed token claims; the username is confirmed against
-  `api.github.com/user` with the OAuth token issued at sign-in.
+- The GitHub client secret stays on the server. The OAuth state cookie is HttpOnly, signed and
+  short-lived; only same-origin paths are accepted as a post-sign-in destination.
 - Repository URLs must be `https://github.com/{owner}/{repo}` or a public gist. Only `api.github.com`
   and the two GitHub raw hosts are ever fetched, so user input cannot cause SSRF.
 - Artifacts are pinned to a commit SHA. The stored install URL contains that SHA, so later pushes do
@@ -200,10 +229,6 @@ Public catalog, submissions and administration endpoints live under `/api/v1`. T
 reference — authentication, parameters, schemas, error codes, rate limits, CORS — is in
 [docs/API.md](docs/API.md) and rendered at `/docs/api`.
 
-The API is the integration contract for a future Discord marketplace: it returns the official
-catalog, per-plugin metadata and absolute install URLs without requiring the website frontend. The
-Discord integration itself is not part of this release.
-
 ## Scripts
 
 | Command | Description |
@@ -213,24 +238,6 @@ Discord integration itself is not part of this release.
 | `npm start` | Serve the production build. |
 | `npm run typecheck` | TypeScript, no emit. |
 | `npm run maintainers` | Resolve maintainer GitHub IDs for `MAINTAINER_GITHUB_IDS`. |
-
-## Deliberate limitations
-
-- **Search is whole-word matching** over name, description and author. Firestore has no full-text
-  search; a word index (`keywords`) is used instead. Search and trending read up to 500 published
-  plugins per request (documented constant), which suits a registry of this size.
-- **Rate limits are in-process.** They are per serverless instance. Download counting has an
-  additional Firestore-backed dedupe key, so counts are still protected against simple loops. For
-  strict global limits, add a shared store (for example Upstash Redis) in `lib/api/rate-limit.ts`.
-- **No comments, reviews, ratings or discussion.** By design.
-- **No plugin building.** By design.
-- **An approved update replaces the previous artifact immediately.** The old commit remains in the
-  audit trail but is no longer served.
-- **The registry cannot verify runtime behavior** of a plugin. Approval means the artifact matched
-  the review criteria; it is not a security audit.
-- **Downloads are counted on redirect requests.** A client that never follows the redirect still
-  counts as one install. Deduplication makes inflation impractical, not impossible.
-- **Suspended plugins disappear from the catalog and API** (404) but keep their data and audit trail.
 
 ## Documentation
 

@@ -35,8 +35,26 @@ export function ok(request: NextRequest, data: unknown, status = 200, headers: R
   });
 }
 
+/**
+ * The origin the browser actually used. Vercel terminates TLS and forwards the
+ * original protocol and host, so those headers are authoritative; falling back
+ * to `nextUrl.origin` keeps local development and plain Node hosts working.
+ */
+export function requestOrigin(request: NextRequest): string {
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = forwardedHost || request.headers.get("host") || request.nextUrl.host;
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const protocol = forwardedProto || request.nextUrl.protocol.replace(/:$/, "") || "https";
+  if (!host) return request.nextUrl.origin.replace(/\/+$/, "");
+  return `${protocol}://${host}`.replace(/\/+$/, "");
+}
+
+/**
+ * Canonical origin for absolute links. `APP_ORIGIN` wins when set; otherwise the
+ * current request origin is used, which is the correct default on Vercel.
+ */
 export function baseUrl(request: NextRequest): string {
-  return (APP_ORIGIN || request.nextUrl.origin).replace(/\/+$/, "");
+  return (APP_ORIGIN || requestOrigin(request)).replace(/\/+$/, "");
 }
 
 export function getClientIp(request: NextRequest): string {
