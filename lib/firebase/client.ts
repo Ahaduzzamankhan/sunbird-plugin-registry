@@ -37,8 +37,9 @@ export function getAuthClient(): Auth {
 
 export function createGithubProvider(): GithubAuthProvider {
   const provider = new GithubAuthProvider();
-  // Only identity scopes are needed; GitHub access is verified server-side.
-  provider.addScope("read:user");
+  // No extra OAuth scopes: the numeric account ID comes from Firebase's signed
+  // claims, and GitHub's /user endpoint works with the default identity scope.
+  // Asking for more would only broaden what a leaked token could read.
   provider.setCustomParameters({ allow_signup: "true" });
   return provider;
 }
