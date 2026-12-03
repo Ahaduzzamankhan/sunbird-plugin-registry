@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// The registry reads and writes Firestore exclusively through the Firebase
+// Admin SDK in server code, which bypasses these rules. Client access is
+// limited to public, published catalog data.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Only published plugins are public. Pending, rejected and suspended
+    // records are never readable by clients.
+    match /plugins/{pluginId} {
+      allow read: if resource.data.status == 'published';
+      allow write: if false;
+    }
+
+    match /featured/{pluginId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Profile documents are visible to their owner only.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Submissions, approvals, download records and audit logs are private.
+    match /submissions/{submissionId} {
+      allow read, write: if false;
+    }
+
+    match /approvals/{approvalId} {
+      allow read, write: if false;
+    }
+
+    match /downloads/{downloadId} {
+      allow read, write: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

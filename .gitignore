@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+build/
+.DS_Store
+*.pem
+.env
+.env.local
+.env*.local
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+serviceAccount*.json
+.firebase/
+
+# local attachments may contain credentials
+.cloud-attachments/
